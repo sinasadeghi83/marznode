@@ -1,4 +1,4 @@
-# Multi-stage build: equip marznode with sing-box v1.13.12.
+# Multi-stage build: equip marznode with sing-box v1.14.12 and Xray v26.12.22.
 #
 # Stage 1 builds sing-box from source because the official
 # ghcr.io/sagernet/sing-box:latest image ships without the
@@ -6,17 +6,15 @@
 # user-traffic stats (FetchUsersStats) and the latter for v2ray grpc
 # transports.
 
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS singbox-builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS singbox-builder
 
 # Faster cross-compile pattern: this stage always runs natively on
 # BUILDPLATFORM (no QEMU emulation for the Go toolchain). BuildKit injects
 # TARGETARCH (amd64/arm64); mapped explicitly to GOARCH below.
 ARG TARGETARCH
 
-# Set to `latest` to track the newest stable sing-box release
-# (resolved at build time via the GitHub releases/latest redirect),
-# or pin to e.g. `1.13.18` for reproducible builds.
-ARG SING_BOX_VERSION=latest
+# Pin the sing-box release used in the image for reproducible builds.
+ARG SING_BOX_VERSION=1.14.12
 # Tag parity with dawsh/marznode's sing-box 1.11.3 build, minus tags that
 # became implicit in 1.13.x (with_reality_server → with_utls, with_ech →
 # stdlib). `with_musl` mirrors the official alpine-based release.
@@ -26,7 +24,7 @@ RUN apk add --no-cache git curl ca-certificates
 
 # Resolve `latest` to the newest stable tag via the releases/latest redirect
 # (no GitHub API token / rate-limit issues), then shallow-clone that tag.
-# A pinned SING_BOX_VERSION (e.g. `1.13.18`) skips resolution. The resolved
+# A pinned SING_BOX_VERSION (e.g. `1.14.12`) skips resolution. The resolved
 # numeric version is saved for the ldflags Version stamp below.
 RUN if [ -z "${SING_BOX_VERSION}" ] || [ "${SING_BOX_VERSION}" = "latest" ]; then \
         RESOLVED_TAG="$(curl -fsSIL -o /dev/null -w "%{url_effective}" https://github.com/SagerNet/sing-box/releases/latest | grep -o "[^/]*$")"; \
@@ -93,14 +91,15 @@ RUN mkdir /etc/init.d/
 RUN apk add --no-cache curl unzip
 
 # TARGETARCH (amd64/arm64) -> Xray asset suffix: 64 | arm64-v8a (per
-# https://github.com/XTLS/Xray-core/releases, e.g. v26.10.21 provides
-# Xray-linux-64.zip and Xray-linux-arm64-v8a.zip). Keeps `latest` behavior.
+# https://github.com/XTLS/Xray-core/releases, e.g. v26.12.22 provides
+# Xray-linux-64.zip and Xray-linux-arm64-v8a.zip).
+ARG XRAY_VERSION=26.12.22
 RUN case "${TARGETARCH}" in \
         amd64) XRAY_ARCH="64" ;; \
         arm64) XRAY_ARCH="arm64-v8a" ;; \
         *) echo "unsupported arch: ${TARGETARCH}" >&2; exit 1 ;; \
     esac && \
-    curl -L -H "Cache-Control: no-cache" -o xray.zip "https://github.com/XTLS/Xray-core/releases/latest/download/Xray-linux-${XRAY_ARCH}.zip" && \
+    curl -L -H "Cache-Control: no-cache" -o xray.zip "https://github.com/XTLS/Xray-core/releases/download/v${XRAY_VERSION}/Xray-linux-${XRAY_ARCH}.zip" && \
     unzip xray.zip -d /usr/local/bin/ && \
     rm -f xray.zip
 
